@@ -1,0 +1,6 @@
+name = "cajagamer"
+compatibility_date = "2026-12-18"
+pages_build_output_dir = "./dist"
+
+[env.production.vars]
+EXCHANGE_RATE_API_URL = "https://www.usdt.com.ve/api/v1/rates/current"

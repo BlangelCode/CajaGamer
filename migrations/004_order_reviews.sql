@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS order_reviews (
+  id SERIAL PRIMARY KEY,
+  order_code VARCHAR(24) NOT NULL UNIQUE REFERENCES orders(order_code) ON DELETE CASCADE,
+  rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  review_text VARCHAR(1000) NOT NULL CHECK (length(trim(review_text)) BETWEEN 1 AND 1000),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

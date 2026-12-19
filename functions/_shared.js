@@ -12,6 +12,28 @@ export function getDb(env) {
   return neon(env.DATABASE_URL);
 }
 
+export async function cancelOrder(sql, orderCode, pendingOnly = false) {
+  return sql`
+    WITH cancelled AS (
+      UPDATE orders
+      SET status = 'cancelled', quota_released = TRUE, updated_at = NOW()
+      WHERE order_code = ${orderCode}
+        AND status <> 'cancelled'
+        AND quota_released = FALSE
+        AND (${pendingOnly} = FALSE OR status = 'pending_payment')
+      RETURNING gift_quota_date
+    ), released AS (
+      UPDATE daily_gift_quota AS quota
+      SET remaining = LEAST(7, quota.remaining + 1), updated_at = NOW()
+      FROM cancelled
+      WHERE quota.quota_date = cancelled.gift_quota_date
+        AND cancelled.gift_quota_date = (NOW() AT TIME ZONE 'America/Caracas')::date
+      RETURNING quota.quota_date
+    )
+    SELECT gift_quota_date FROM cancelled
+  `;
+}
+
 export function calculateQuote(priceUsd, rateBs) {
   const price = Number(priceUsd);
   const rate = Number(rateBs);
@@ -61,6 +83,33 @@ export function extractExchangeRate(rateData) {
   }
 
   throw new Error('La respuesta de la fuente no contiene una tasa Bs/USD válida');
+}
+
+export async function getCurrentExchangeRate(env) {
+  const override = String(env.EXCHANGE_RATE_OVERRIDE || '').trim();
+  if (override) {
+    const rate = Number(override);
+    if (!Number.isFinite(rate) || rate <= 0) {
+      const error = new Error('EXCHANGE_RATE_OVERRIDE debe ser una tasa Bs/USD válida');
+      error.status = 503;
+      throw error;
+    }
+    return { rate_bs: rate, source: 'override' };
+  }
+
+  const rateApiUrl = env.EXCHANGE_RATE_API_URL || 'https://www.usdt.com.ve/api/v1/rates/current';
+  const response = await fetch(rateApiUrl);
+  if (!response.ok) throw new Error('Fuente de tasa no disponible');
+  return extractExchangeRate(await response.json());
+}
+
+export function hasRateChanged(lockedRate, currentRate) {
+  const locked = Number(lockedRate);
+  const current = Number(currentRate);
+  if (!Number.isFinite(locked) || locked <= 0 || !Number.isFinite(current) || current <= 0) {
+    throw new Error('No se puede comparar una tasa Bs/USD inválida');
+  }
+  return Math.round(locked * 10_000) !== Math.round(current * 10_000);
 }
 
 export function extractAppId(input) {

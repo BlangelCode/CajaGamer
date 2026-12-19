@@ -1,5 +1,23 @@
 # SPEC.md — Especificación técnica de construcción (Steam por Pago Móvil)
 
+## 0. Dirección visual del frontend
+
+### Personalidad y público
+Una tienda digital gamer para compradores de Venezuela: directa, confiable y enérgica, con el carácter de un pequeño comercio independiente y no el aspecto de un panel financiero ni de una plantilla genérica. La cotización y la creación de órdenes son el foco principal; seguimiento y administración conservan una jerarquía secundaria.
+
+### Sistema visual
+- **Paleta:** marfil cálido `#F4F1E8` como fondo; blanco cálido `#FFFEFA` para tarjetas; tinta verde-negruzca `#20231D` para texto y acciones; lima `#D7F45B` como acento de compra y progreso; coral `#FF765E` para foco y avisos puntuales. Los estados de error usan rojo oscuro sobre fondo rosa claro. No comunicar estados solo mediante color.
+- **Tipografía:** sans serif del sistema para navegación, formularios y datos; Georgia para titulares editoriales de alto impacto. Mantener etiquetas pequeñas, legibles y de alto contraste, con tracking reservado para metadatos.
+- **Composición:** cabecera compacta, portada a dos columnas en pantallas amplias y flujo apilado en móvil. El texto editorial y el proceso de tres pasos equilibran una tarjeta de cotización clara. Las tarjetas usan bordes finos, esquinas discretas y sombras suaves; una trama punteada muy tenue y un sello gráfico CSS aportan textura sin competir con el formulario.
+- **Interacción:** navegación con estados activo/hover, foco visible, botones con respuesta breve al hover y controles con realce de foco. Respetar `prefers-reduced-motion`. Mantener estados de carga/deshabilitado y mensajes de error comprensibles.
+- **Búsqueda de juegos:** el catálogo es el camino principal para encontrar un juego: búsqueda por nombre contra Steam Store, resultados con portada/precio regional y selección explícita antes de cotizar. El ingreso directo de AppID o URL sigue disponible como alternativa.
+- **Pago Móvil:** la cotización muestra una cuenta regresiva real de 20 minutos; si vence, se bloquea el envío hasta cotizar de nuevo. El usuario puede volver a elegir juego; se reinician los datos de pago para no reutilizar referencia/comprobante. El banco se selecciona de un catálogo con código bancario, la cédula conserva el prefijo `V-`, y el teléfono combina uno de los prefijos móviles venezolanos con sus 7 dígitos. El monto pagado se deriva del total calculado en el servidor, no de un valor libre del navegador.
+- **Cupo diario:** máximo de 7 regalos por día en hora `America/Caracas`. Crear una orden reserva un cupo; cancelarla lo devuelve durante ese mismo día. El contador cambia de fecha y se reinicia a las 00:00 de Venezuela.
+- **Accesibilidad y responsive:** controles etiquetados, foco por teclado perceptible y texto legible. Evitar desbordamientos de títulos y códigos largos; pasar de dos columnas a una, simplificar elementos decorativos y usar campos de una columna en móviles pequeños.
+
+### Límites del diseño
+La dirección visual no altera reglas de precios, expiración, acceso a órdenes, validación Gmail, envío de comprobantes ni autenticación administrativa. No incluir datos sensibles en el frontend ni almacenar comprobantes en archivos públicos.
+
 ## 1. Propósito del producto
 Plataforma web para que usuarios en Venezuela soliciten compras de juegos en Steam (región Venezuela, USD) pagando en bolívares mediante **Pago Móvil**, con entrega por **correo electrónico** (regalo de Steam) en un plazo máximo de **12 horas** (con ventana de bloqueo de tasa de **20 minutos** al generar la orden).
 
@@ -27,7 +45,7 @@ Plataforma web para que usuarios en Venezuela soliciten compras de juegos en Ste
    * `EXCHANGE_RATE_OVERRIDE` manual prevalece sobre la API; `EXCHANGE_RATE_API_URL` puede reemplazar el endpoint.
    * Mostrar atribución a usdt.com.ve, enlace de licencia CC-BY-4.0 y fecha `data.captured_at` cuando esté disponible.
    * Al crear la orden, se congela `tasa_bs` y `total_bs` durante **20 minutos**.
-   * Si pasan más de 20 minutos sin completar/validar y la tasa cambió, la orden se **cancela automáticamente**, se actualiza la tasa vigente y el usuario debe crear una nueva orden.
+   * Al procesar una orden vencida, el servidor compara la tasa congelada con la tasa vigente; si cambió, la orden se **cancela automáticamente**, se libera el cupo diario y el usuario debe crear una nueva orden. Si no se puede consultar la tasa, no se permite procesarla hasta poder validar.
 5. **Entrega:** Regalo de Steam enviado al **correo electrónico** indicado por el usuario en un máximo de **12 horas**.
 6. **Incidencias (pago incompleto, pago no encontrado o cambio de precio):** Habilitar chat interno ligado a la orden para acordar si envía la diferencia o solicita reembolso.
 7. **Formato Gmail:** Aceptar únicamente direcciones con formato válido y dominio `gmail.com`. La validación no prueba existencia ni acceso al buzón; no enviar códigos ni recibos por correo.
@@ -81,9 +99,15 @@ CREATE TABLE IF NOT EXISTS order_messages (
 
 ```
 
+Las reseñas públicas guardan el código de una orden existente, una calificación de 1 a 5 y texto de hasta 1000 caracteres. Una restricción `UNIQUE` por código impide más de una reseña por orden.
+
 ## 5. Rutas / Endpoints esperados (Pages Functions)
 
-GET /api/quote — Devuelve precio del juego (por búsqueda o AppID/URL), cálculo con regla < $3 (+1000 Bs) o >= $3 (+15%) y tasa vigente.
+GET /api/search?q=portal — Busca hasta 10 juegos con precio disponible en Steam Venezuela para seleccionar en el catálogo.
+
+GET /api/gifts — Devuelve los regalos restantes del día y la hora local del próximo reinicio. El servidor aplica el límite de 7 al crear órdenes.
+
+GET /api/quote — Devuelve precio del juego por AppID/URL, cálculo con regla < $3 (+1000 Bs) o >= $3 (+15%) y tasa vigente.
 
 POST /api/orders — Crea orden con expiración de 20 minutos, envía captura directamente a Telegram (sendPhoto) y notifica al admin en Telegram.
 
@@ -91,7 +115,15 @@ GET /api/orders/:code — Consulta estado y datos permitidos usando order_code +
 
 POST /api/orders/:code/messages — Envía mensaje en el chat de incidencia de la orden.
 
-GET / POST / PATCH /api/admin/orders — Listado simple, cambio de estado y respuesta en incidencias protegida por autenticación de administrador.
+GET /api/admin/orders — Lista órdenes y mensajes, protegida por autenticación de administrador.
+
+PATCH /api/admin/orders — Cambia el estado solo a `pending_payment`, `verifying`, `paid`, `delivered` o `cancelled`; también permite responder una incidencia con un mensaje de hasta 2000 caracteres, sin cambiar el estado.
+
+GET /api/reviews — Devuelve el promedio y las últimas reseñas sin exponer códigos de orden.
+
+POST /api/reviews — Acepta `order_code`, `rating` y `review_text`; requiere una orden existente y permite una sola reseña por orden.
+
+Al cambiar el estado de una orden vencida, el servidor compara la tasa vigente con la tasa congelada antes de procesarla; si cambió, la cancela y devuelve conflicto para solicitar una orden nueva.
 
 ## 6. Orden de construcción para la IA
 Configurar estructura de proyecto para Cloudflare Pages + Pages Functions y conexión a Neon.

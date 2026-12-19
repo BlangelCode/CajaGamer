@@ -1,4 +1,10 @@
-import { getDb, json } from '../../_shared.js';
+import {
+  cancelOrder,
+  getCurrentExchangeRate,
+  getDb,
+  hasRateChanged,
+  json,
+} from '../../_shared.js';
 
 export async function onRequestGet(context) {
   try {
@@ -10,16 +16,30 @@ export async function onRequestGet(context) {
     const sql = getDb(context.env);
     const rows = await sql`
       SELECT order_code, steam_app_id, game_title, gift_email, price_usd, rate_bs,
-             total_bs, expires_at, status, created_at, telegram_file_id
+             total_bs, expires_at, status, created_at, telegram_file_id,
+             expires_at <= NOW() AS expired
       FROM orders
       WHERE order_code = ${code} AND access_pin = ${pin}
     `;
     if (!rows.length) return json({ error: 'Orden o PIN incorrecto' }, 404);
 
     const row = rows[0];
-    if (new Date(row.expires_at).getTime() <= Date.now() && row.status === 'pending_payment') {
-      await sql`UPDATE orders SET status = 'cancelled', updated_at = NOW() WHERE order_code = ${code}`;
-      row.status = 'cancelled';
+    if (row.expired && row.status === 'pending_payment') {
+      let currentRate;
+      try {
+        currentRate = await getCurrentExchangeRate(context.env);
+      } catch {
+        return json({
+          error: 'La orden venció, pero no se pudo validar la tasa vigente. Intenta consultar de nuevo.',
+        }, 503);
+      }
+
+      row.current_rate_bs = currentRate.rate_bs;
+      row.rate_changed = hasRateChanged(row.rate_bs, currentRate.rate_bs);
+      if (row.rate_changed) {
+        await cancelOrder(sql, code, true);
+        row.status = 'cancelled';
+      }
     }
     const messages = await sql`
       SELECT sender, message, created_at

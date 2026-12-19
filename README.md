@@ -29,6 +29,7 @@ Copia `.dev.vars.example` como `.dev.vars` para desarrollo local. `.dev.vars` y 
 - `ADMIN_PASSWORD`: contraseña usada como Bearer token en `/api/admin/orders`.
 
 El esquema actual se crea con `migrations/001_initial.sql`. Para una base que ya tuvo el esquema antiguo de códigos, `migrations/002_remove_email_otp.sql` elimina la tabla y columna obsoletas; la migración se detiene si encuentra registros pendientes, para evitar borrarlos sin confirmación.
+Aplica también `migrations/004_order_reviews.sql` para habilitar las reseñas públicas, una por código de orden existente.
 
 ### Gmail y acceso a la orden
 
@@ -41,6 +42,8 @@ Los secretos de Cloudflare Pages se configuran en el panel o con Wrangler ya aut
 ## Cloudflare Pages
 
 El proyecto Pages `cajagamer` está desplegado en producción en la rama `main`: <https://cajagamer.pages.dev>. Los secretos `DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` y `ADMIN_PASSWORD` están configurados en Pages. La tasa se consulta de usdt.com.ve por defecto; no requiere variable adicional.
+
+`wrangler.toml` declara `EXCHANGE_RATE_API_URL` como variable no secreta del entorno de producción. Las credenciales y contraseñas se mantienen cifradas como Secrets de Pages; las variables locales vacías no se publican.
 
 - Tasa: se usa usdt.com.ve por defecto; `EXCHANGE_RATE_OVERRIDE` permite fijar una tasa manual y `EXCHANGE_RATE_API_URL` permite sustituir la API.
 
@@ -59,11 +62,17 @@ npx wrangler pages deploy dist --project-name cajagamer --branch main
 
 ## API
 
+- `GET /api/search?q=portal` (busca juegos con precio en Steam Venezuela)
+- `GET /api/gifts` (consulta cupos diarios de regalos, hora Venezuela)
 - `GET /api/quote?app=730`
 - `POST /api/orders` (muestra token/PIN en pantalla; no envía recibo por correo)
 - `GET /api/orders/:code?pin=...`
 - `POST /api/orders/:code/messages`
+- `GET /api/reviews`
+- `POST /api/reviews` (código de orden existente, una reseña por orden)
 - `GET /api/admin/orders`
 - `PATCH /api/admin/orders`
 
 Las órdenes expiran a los 20 minutos. Los comprobantes no se guardan en el repositorio ni en el frontend.
+
+El límite de regalos es de 7 por día según la fecha de `America/Caracas`. Crear una orden reserva un cupo; cancelar una orden lo devuelve solo si se cancela durante el mismo día. El contador se reinicia a las 00:00 hora de Venezuela. Aplica la migración `migrations/003_daily_gift_quota.sql` antes de desplegar esta versión.

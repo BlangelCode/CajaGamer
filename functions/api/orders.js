@@ -8,7 +8,12 @@ import {
 } from '../_shared.js';
 
 async function sendTelegram(env, fields, photo) {
-  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return { ok: false };
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) {
+    return {
+      ok: false,
+      error: 'Falta configurar TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID en el servidor.',
+    };
+  }
   const caption = [
     `Nueva orden ${fields.order_code}`,
     `Juego: ${fields.game_title}`,
@@ -34,8 +39,13 @@ async function sendTelegram(env, fields, photo) {
       body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: caption }),
     });
   }
-  if (!response.ok) throw new Error('Telegram rechazó la notificación');
   const data = await response.json();
+  if (!response.ok || data.ok !== true) {
+    return {
+      ok: false,
+      error: `Telegram rechazó la notificación (HTTP ${response.status}): ${data.description || 'respuesta no válida'}`,
+    };
+  }
   return { ok: true, fileId: data.result?.photo?.at(-1)?.file_id || null };
 }
 
@@ -82,33 +92,49 @@ export async function onRequestPost(context) {
       payment_ref: body.payment_ref ? String(body.payment_ref).slice(0, 80) : null,
       payer_id_doc: body.payer_id_doc ? String(body.payer_id_doc).slice(0, 32) : null,
       payer_phone: body.payer_phone ? String(body.payer_phone).slice(0, 32) : null,
-      paid_amount_bs: body.paid_amount_bs ? Number(body.paid_amount_bs) : null,
+      paid_amount_bs: quote.total_bs,
     };
 
     const sql = getDb(context.env);
-    await sql`
+    const created = await sql`
+      WITH reservation AS (
+        INSERT INTO daily_gift_quota (quota_date, remaining)
+        VALUES ((NOW() AT TIME ZONE 'America/Caracas')::date, 6)
+        ON CONFLICT (quota_date) DO UPDATE
+        SET remaining = daily_gift_quota.remaining - 1, updated_at = NOW()
+        WHERE daily_gift_quota.remaining > 0
+        RETURNING quota_date
+      )
       INSERT INTO orders (
         order_code, access_pin, steam_app_id, game_title, game_url, gift_email,
         price_usd, markup_percent, fixed_fee_bs, rate_bs, total_bs, expires_at,
-        payer_bank, payment_ref, payer_id_doc, payer_phone, paid_amount_bs
-      ) VALUES (
+        payer_bank, payment_ref, payer_id_doc, payer_phone, paid_amount_bs,
+        gift_quota_date, quota_released
+      )
+      SELECT
         ${fields.order_code}, ${fields.access_pin}, ${fields.steam_app_id}, ${fields.game_title},
         ${fields.game_url}, ${fields.gift_email}, ${fields.price_usd}, ${fields.markup_percent},
         ${fields.fixed_fee_bs}, ${fields.rate_bs}, ${fields.total_bs}, ${fields.expires_at},
         ${fields.payer_bank}, ${fields.payment_ref}, ${fields.payer_id_doc},
-        ${fields.payer_phone}, ${fields.paid_amount_bs}
-      ) RETURNING id, order_code, expires_at, status
+        ${fields.payer_phone}, ${fields.paid_amount_bs}, reservation.quota_date, FALSE
+      FROM reservation
+      RETURNING id, order_code, expires_at, status
     `;
+    if (!created.length) {
+      return json({ error: 'Se agotaron los 7 regalos disponibles para hoy (hora de Venezuela).' }, 409);
+    }
+
     let telegramNotified = false;
     let telegramError = null;
     try {
       const telegram = await sendTelegram(context.env, fields, photo);
       telegramNotified = telegram.ok;
+      telegramError = telegram.error ? `La orden se creó, pero ${telegram.error}` : null;
       if (telegram.fileId) {
         await sql`UPDATE orders SET telegram_file_id = ${telegram.fileId} WHERE order_code = ${orderCode}`;
       }
     } catch {
-      telegramError = 'La orden se creó, pero no se pudo notificar al equipo por Telegram.';
+      telegramError = 'La orden se creó, pero no se pudo conectar con Telegram; revisa la conectividad del servidor.';
     }
 
     return json({

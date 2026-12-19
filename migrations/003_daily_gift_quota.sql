@@ -1,0 +1,9 @@
+CREATE TABLE IF NOT EXISTS daily_gift_quota (
+  quota_date DATE PRIMARY KEY,
+  remaining INTEGER NOT NULL CHECK (remaining BETWEEN 0 AND 7),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE orders
+  ADD COLUMN IF NOT EXISTS gift_quota_date DATE,
+  ADD COLUMN IF NOT EXISTS quota_released BOOLEAN NOT NULL DEFAULT FALSE;

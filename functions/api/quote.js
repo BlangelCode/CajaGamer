@@ -1,6 +1,4 @@
-import { calculateQuote, extractAppId, extractExchangeRate, json } from '../_shared.js';
-
-const DEFAULT_RATE_API_URL = 'https://www.usdt.com.ve/api/v1/rates/current';
+import { calculateQuote, extractAppId, getCurrentExchangeRate, json } from '../_shared.js';
 
 export async function onRequestGet(context) {
   try {
@@ -18,32 +16,19 @@ export async function onRequestGet(context) {
     let priceUsd = app.price_overview?.final ? app.price_overview.final / 100 : null;
     if (priceUsd == null) return json({ error: 'El juego no tiene precio público disponible' }, 404);
 
-    const configuredOverride = String(context.env.EXCHANGE_RATE_OVERRIDE || '').trim();
-    let rateBs;
-    let rateSource;
+    const parsedRate = await getCurrentExchangeRate(context.env);
+    const rateBs = parsedRate.rate_bs;
+    const rateSource = parsedRate.source === 'override'
+      ? 'override'
+      : context.env.EXCHANGE_RATE_API_SOURCE || parsedRate.source || 'api';
     let rateAttribution = null;
-    if (configuredOverride) {
-      rateBs = Number(configuredOverride);
-      if (!Number.isFinite(rateBs) || rateBs <= 0) {
-        return json({ error: 'EXCHANGE_RATE_OVERRIDE debe ser una tasa Bs/USD válida' }, 503);
-      }
-      rateSource = 'override';
-    } else {
-      const rateApiUrl = context.env.EXCHANGE_RATE_API_URL || DEFAULT_RATE_API_URL;
-      const rateResponse = await fetch(rateApiUrl);
-      if (!rateResponse.ok) throw new Error('Fuente de tasa no disponible');
-      const rateData = await rateResponse.json();
-      const parsedRate = extractExchangeRate(rateData);
-      rateBs = parsedRate.rate_bs;
-      rateSource = context.env.EXCHANGE_RATE_API_SOURCE || parsedRate.source || 'api';
-      if (parsedRate.attribution_url) {
-        rateAttribution = {
-          url: parsedRate.attribution_url,
-          license: parsedRate.license,
-          license_url: parsedRate.license_url,
-          captured_at: parsedRate.captured_at,
-        };
-      }
+    if (parsedRate.attribution_url) {
+      rateAttribution = {
+        url: parsedRate.attribution_url,
+        license: parsedRate.license,
+        license_url: parsedRate.license_url,
+        captured_at: parsedRate.captured_at,
+      };
     }
     if (!Number.isFinite(rateBs) || rateBs <= 0) return json({ error: 'No hay una tasa vigente configurada' }, 503);
 
@@ -59,6 +44,6 @@ export async function onRequestGet(context) {
       ...quote,
     });
   } catch (error) {
-    return json({ error: error.message || 'Error al cotizar' }, 502);
+    return json({ error: error.message || 'Error al cotizar' }, error.status || 502);
   }
 }
