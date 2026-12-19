@@ -1,0 +1,22 @@
+# Estado actual
+
+- Proyecto inicializado con React 19 + Vite y Cloudflare Pages Functions.
+- MVP implementado para cotizar, crear órdenes, consultar estado, mensajes y administración.
+- Neon: esquema en `migrations/001_initial.sql`.
+- Reglas: < USD 3 suma 1000 Bs; >= USD 3 aplica 15%; bloqueo esperado de 20 minutos.
+- Tasa: override manual o API configurable por variables de entorno.
+- Telegram: comprobante vía `sendPhoto` y alerta si no hay fotografía usa `sendMessage`.
+- Administración: autenticación Bearer con `ADMIN_PASSWORD`.
+- Cloudflare Pages `cajagamer` desplegado en rama `main`: https://cajagamer.pages.dev.
+- `.dev.vars` contiene configuración local del usuario; no leer ni imprimir sus valores y mantenerla excluida de Git.
+- La aplicación valida solo el formato `@gmail.com`, en cliente y servidor; no comprueba existencia ni acceso al buzón.
+- La pantalla de creación muestra token/PIN; no se envían recibos ni correos.
+- Se retiraron los endpoints, helpers y dependencia de Resend/OTP. La migración `002_remove_email_otp.sql` limpia el esquema OTP previo si fue aplicado.
+- La migración limpia `001_initial.sql` se aplicó a Neon tras confirmar que no existían tablas de la aplicación; se verificaron `orders`, `order_messages` y `exchange_rates`, sin artefactos OTP.
+- Existe una migración `002_remove_email_otp.sql` para instalaciones antiguas; se protege y aborta si la tabla contiene registros.
+- Pages tiene configurados como secretos de producción DATABASE_URL, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID y ADMIN_PASSWORD; no imprimir sus valores.
+- ADMIN_PASSWORD se generó y quedó en `.dev.vars`, que sigue ignorado por Git. `/api/quote` usa por defecto usdt.com.ve (`data.best.buy_rate`, fallback Binance/Bybit), y muestra atribución CC-BY-4.0; el override manual conserva prioridad.
+- Neon quedó con el esquema actual; la limpieza OTP se ejecutó y verificó sin registros/tablas heredadas.
+- `/api/quote` usa por defecto `https://www.usdt.com.ve/api/v1/rates/current`, prefiere `data.best.buy_rate`, tiene fallback Binance/Bybit y muestra atribución CC-BY-4.0/fecha. `EXCHANGE_RATE_OVERRIDE` manual prevalece.
+- Verificado en producción: página HTTP 200 y cotización de Cyberpunk 2077 HTTP 200 con tasa 1106 Bs/USDT del proveedor (captura 2026-12-19T14:15:19.800Z).
+- Validación actual: 9 pruebas, build, lint y sintaxis Pages Functions correctos.

@@ -1,40 +1,69 @@
-# Steam por Pago Móvil (MVP)
+# CajaGamer
 
-Plataforma web para que jugadores en Venezuela puedan comprar juegos de Steam (región Venezuela, precios en USD) pagando en bolívares mediante **Pago Móvil**, recibiendo el juego como regalo de Steam directamente en su **correo electrónico** en un plazo máximo de **12 horas**.
+MVP para comprar juegos de Steam Venezuela mediante Pago Móvil.
 
----
+## Desarrollo
 
-## Características principales
+```powershell
+npm install
+npm run dev
+npm test
+npm run build
+```
 
-* **Cotizador en tiempo real:** Consulta el precio del juego en Steam Venezuela (`cc=ve`) y calcula el total en bolívares según la tasa vigente.
-  * Compras `< $3 USD`: tarifa fija de **1.000 Bs**.
-  * Compras `>= $3 USD`: **15%** de margen sobre el precio base.
-* **Bloqueo de tasa por 20 minutos:** Al generar una orden, la tasa y el monto en bolívares quedan congelados durante 20 minutos para realizar el Pago Móvil. Si expira y la tasa cambia, la orden se cancela automáticamente.
-* **Verificación manual ágil:** El comprador reporta banco emisor, referencia, cédula, teléfono, monto, fecha/hora y captura del comprobante, el cual se envía directamente a **Telegram** para validación.
-* **Seguimiento y chat de incidencias:** Cada orden genera un `ID de orden` y un `PIN de acceso` (enviados al correo del usuario) para consultar el estado o resolver incidencias (pago incompleto, pago no localizado o cambio de precio) mediante un chat interno.
-* **Panel de administración simple:** Vista protegida para revisar órdenes, actualizar estados y responder mensajes de incidencias.
+Cloudflare Pages Functions:
 
----
+```powershell
+npm run dev:pages
+```
 
-## Stack tecnológico
+## Variables de entorno
 
-* **Frontend y Backend Serverless:** Cloudflare Pages + Cloudflare Pages Functions
-* **Base de datos:** Neon (PostgreSQL serverless)
-* **Notificaciones y comprobantes:** Telegram Bot API (`sendPhoto` / mensajes de alerta)
-* **Correo de recibos:** Servicio de envío de correo transaccional para entregar `order_code` y `access_pin`
+Copia `.dev.vars.example` como `.dev.vars` para desarrollo local. `.dev.vars` y los archivos `.env` se excluyen de Git. No copies credenciales en el código ni en el chat; introduce localmente únicamente credenciales rotadas.
 
----
+- `DATABASE_URL`: conexión PostgreSQL de Neon.
+- `EXCHANGE_RATE_OVERRIDE`: tasa fija Bs/USD opcional; tiene prioridad sobre la API.
+- `EXCHANGE_RATE_API_URL`: API configurable; por defecto se consulta `https://www.usdt.com.ve/api/v1/rates/current`.
+- `EXCHANGE_RATE_API_SOURCE`: etiqueta opcional para una API personalizada.
+- `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID`: integración de comprobantes.
+- `ADMIN_PASSWORD`: contraseña usada como Bearer token en `/api/admin/orders`.
 
-## Estructura sugerida del repositorio
+El esquema actual se crea con `migrations/001_initial.sql`. Para una base que ya tuvo el esquema antiguo de códigos, `migrations/002_remove_email_otp.sql` elimina la tabla y columna obsoletas; la migración se detiene si encuentra registros pendientes, para evitar borrarlos sin confirmación.
 
-```text
-├── public/                 # Interfaz web estática (HTML, CSS, JS)
-├── functions/              # Cloudflare Pages Functions (/api/...)
-│   └── api/
-│       ├── quote.js        # Cálculo de precios y tasa
-│       ├── orders.js       # Creación y consulta de órdenes
-│       └── admin/          # Endpoints protegidos de administración
-├── SPEC.md                 # Especificación técnica y esquema SQL
-├── agent.md                # Directrices y reglas del agente de desarrollo
-├── memory.md               # Memoria persistente de sesión (máx. 70 líneas)
-└── README.md               # Documentación general del proyecto
+### Gmail y acceso a la orden
+
+**Requisito de producto:** el comprador debe introducir una dirección `@gmail.com`. Al crear la orden, la pantalla de confirmación muestra el código/token de orden y el PIN de acceso; el comprador debe guardarlos. No se debe enviar ese recibo por correo.
+
+El formulario y el servidor validan que la dirección tenga formato Gmail. Esto es únicamente una verificación de escritura: no confirma que la cuenta exista, que pueda recibir mensajes ni que el comprador tenga acceso. No se envían códigos ni recibos por correo.
+
+Los secretos de Cloudflare Pages se configuran en el panel o con Wrangler ya autenticado; no se guardan en archivos del repositorio. Ejecuta `npx wrangler login` en una terminal propia para iniciar sesión. No uses las credenciales expuestas anteriormente: revócalas y rótalas primero.
+
+## Cloudflare Pages
+
+El proyecto Pages `cajagamer` está desplegado en producción en la rama `main`: <https://cajagamer.pages.dev>. Los secretos `DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` y `ADMIN_PASSWORD` están configurados en Pages. La tasa se consulta de usdt.com.ve por defecto; no requiere variable adicional.
+
+- Tasa: se usa usdt.com.ve por defecto; `EXCHANGE_RATE_OVERRIDE` permite fijar una tasa manual y `EXCHANGE_RATE_API_URL` permite sustituir la API.
+
+Por defecto se usa `data.best.buy_rate` de usdt.com.ve (USDT/Bs); como respaldo dentro de esa respuesta se leen `data.binance.buy_rate` y `data.bybit.buy_rate`. La app muestra la fuente, fecha de captura y atribución con enlace a usdt.com.ve bajo licencia CC-BY-4.0. Una tasa configurada manualmente prevalece sobre la fuente remota y no muestra atribución del proveedor.
+
+No copies valores de `.dev.vars` a Cloudflare sin autorización explícita. `.dev.vars` solo configura el desarrollo local.
+
+Para publicar cambios futuros, ejecuta desde la raíz:
+
+```powershell
+npm run build
+npx wrangler pages deploy dist --project-name cajagamer --branch main
+```
+
+`.dev.vars` solo configura el desarrollo local y no se sube automáticamente. No incluyas secretos en comandos versionados ni en Git.
+
+## API
+
+- `GET /api/quote?app=730`
+- `POST /api/orders` (muestra token/PIN en pantalla; no envía recibo por correo)
+- `GET /api/orders/:code?pin=...`
+- `POST /api/orders/:code/messages`
+- `GET /api/admin/orders`
+- `PATCH /api/admin/orders`
+
+Las órdenes expiran a los 20 minutos. Los comprobantes no se guardan en el repositorio ni en el frontend.
