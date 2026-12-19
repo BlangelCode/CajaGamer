@@ -73,6 +73,6 @@ npx wrangler pages deploy dist --project-name cajagamer --branch main
 - `GET /api/admin/orders`
 - `PATCH /api/admin/orders`
 
-Las órdenes expiran a los 20 minutos. Los comprobantes no se guardan en el repositorio ni en el frontend.
+Las órdenes expiran a los 20 minutos. Una vez confirmado el Pago Móvil, el plazo máximo de entrega del juego es de 10 horas. Los comprobantes no se guardan en el repositorio ni en el frontend.
 
 El límite de regalos es de 7 por día según la fecha de `America/Caracas`. Crear una orden reserva un cupo; cancelar una orden lo devuelve solo si se cancela durante el mismo día. El contador se reinicia a las 00:00 hora de Venezuela. Aplica la migración `migrations/003_daily_gift_quota.sql` antes de desplegar esta versión.

@@ -19,7 +19,7 @@ Una tienda digital gamer para compradores de Venezuela: directa, confiable y en�
 La dirección visual no altera reglas de precios, expiración, acceso a órdenes, validación Gmail, envío de comprobantes ni autenticación administrativa. No incluir datos sensibles en el frontend ni almacenar comprobantes en archivos públicos.
 
 ## 1. Propósito del producto
-Plataforma web para que usuarios en Venezuela soliciten compras de juegos en Steam (región Venezuela, USD) pagando en bolívares mediante **Pago Móvil**, con entrega por **correo electrónico** (regalo de Steam) en un plazo máximo de **12 horas** (con ventana de bloqueo de tasa de **20 minutos** al generar la orden).
+Plataforma web para que usuarios en Venezuela soliciten compras de juegos en Steam (región Venezuela, USD) pagando en bolívares mediante **Pago Móvil**, con entrega por **correo electrónico** (regalo de Steam) en un plazo máximo de **10 horas desde la confirmación del Pago Móvil** (con ventana de bloqueo de tasa de **20 minutos** al generar la orden).
 
 ---
 
@@ -46,7 +46,7 @@ Plataforma web para que usuarios en Venezuela soliciten compras de juegos en Ste
    * Mostrar atribución a usdt.com.ve, enlace de licencia CC-BY-4.0 y fecha `data.captured_at` cuando esté disponible.
    * Al crear la orden, se congela `tasa_bs` y `total_bs` durante **20 minutos**.
    * Al procesar una orden vencida, el servidor compara la tasa congelada con la tasa vigente; si cambió, la orden se **cancela automáticamente**, se libera el cupo diario y el usuario debe crear una nueva orden. Si no se puede consultar la tasa, no se permite procesarla hasta poder validar.
-5. **Entrega:** Regalo de Steam enviado al **correo electrónico** indicado por el usuario en un máximo de **12 horas**.
+5. **Entrega:** Regalo de Steam enviado al **correo electrónico** indicado por el usuario en un máximo de **10 horas desde la confirmación del Pago Móvil**.
 6. **Incidencias (pago incompleto, pago no encontrado o cambio de precio):** Habilitar chat interno ligado a la orden para acordar si envía la diferencia o solicita reembolso.
 7. **Formato Gmail:** Aceptar únicamente direcciones con formato válido y dominio `gmail.com`. La validación no prueba existencia ni acceso al buzón; no enviar códigos ni recibos por correo.
 8. **Token y PIN:** Después de crear una orden, mostrar `order_code` (token de orden) y `access_pin` en la pantalla de confirmación; no enviarlos como recibo por correo. El comprador es responsable de guardarlos.

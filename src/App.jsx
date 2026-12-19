@@ -506,6 +506,7 @@ function App() {
                       </strong>
                     </div>
                     <div className="rule payment-method">Método de pago: <strong>Pago Móvil</strong></div>
+                    <p className="delivery-time-note">Una vez confirmado tu Pago Móvil, el plazo máximo de entrega del juego es de 10 horas.</p>
                     {giftQuota?.remaining === 0 && (
                       <p className="timer-expired" role="alert">Se agotaron los 7 regalos disponibles para hoy. La disponibilidad se reinicia a las 00:00, hora de Venezuela.</p>
                     )}
@@ -631,6 +632,7 @@ function App() {
                 <p className="eyebrow">Orden creada</p>
                 <h2>Código/token: {order.order_code}</h2>
                 <p>PIN de verificación: <strong>{order.access_pin}</strong></p>
+                <p className="delivery-time-note">El plazo máximo de entrega es de 10 horas desde que confirmemos el Pago Móvil.</p>
                 <p className="order-countdown" role="timer" aria-label="Tiempo restante para completar el pago móvil">
                   {secondsRemaining > 0
                     ? <>Tiempo para completar el Pago Móvil: <strong>{formatCountdown(secondsRemaining)}</strong></>
@@ -745,6 +747,10 @@ function App() {
             </div>
           </div>
         </section>
+        <footer className="contact-footer">
+          <p className="eyebrow">¿Te ayudamos?</p>
+          <p>Para cualquier duda, escríbeme a <a href="mailto:blangel.code@gmail.com">blangel.code@gmail.com</a>.</p>
+        </footer>
         </>
       )}
 
