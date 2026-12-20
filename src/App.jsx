@@ -1,5 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import AccountPanel from './AccountPanel'
+import { authClient, getAuthorizationHeaders } from './auth'
 import './App.css'
+
+const ADMIN_EMAIL = 'blangel.code@gmail.com'
+
+function isAdminAccount(user) {
+  return user?.emailVerified === true
+    && String(user.email || '').trim().toLowerCase() === ADMIN_EMAIL
+}
 
 const PAYMENT_BANKS = [
   { code: '0102', name: 'Banco de Venezuela' },
@@ -47,7 +56,12 @@ function formatCountdown(seconds) {
 }
 
 function App() {
-  const [tab, setTab] = useState('buy')
+  const [tab, setTab] = useState(() => {
+    const params = new URLSearchParams(window.location.search)
+    return params.get('auth') === 'reset-password' || params.has('token') || params.get('error') === 'INVALID_TOKEN'
+      ? 'account'
+      : 'buy'
+  })
   const [gameInput, setGameInput] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
   const [searchResults, setSearchResults] = useState([])
@@ -55,18 +69,20 @@ function App() {
   const [selectedGame, setSelectedGame] = useState(null)
   const [quote, setQuote] = useState(null)
   const [payment, setPayment] = useState(initialPayment)
+  const [showPaymentDetails, setShowPaymentDetails] = useState(false)
   const [phonePrefix, setPhonePrefix] = useState('0412')
   const [proof, setProof] = useState(null)
   const [order, setOrder] = useState(null)
   const [countdownEndsAt, setCountdownEndsAt] = useState(null)
   const [clockNow, setClockNow] = useState(0)
-  const [trackCode, setTrackCode] = useState('')
-  const [trackPin, setTrackPin] = useState('')
+  const [customerOrders, setCustomerOrders] = useState([])
   const [tracked, setTracked] = useState(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [adminPassword, setAdminPassword] = useState('')
+  const [accountUser, setAccountUser] = useState(null)
+  const [accountPrompt, setAccountPrompt] = useState('')
+  const purchaseRedirectRef = useRef(false)
   const [adminOrders, setAdminOrders] = useState([])
   const [adminMessageDrafts, setAdminMessageDrafts] = useState({})
   const [giftQuota, setGiftQuota] = useState(null)
@@ -79,7 +95,36 @@ function App() {
   const [reviewError, setReviewError] = useState('')
   const [reviewSuccess, setReviewSuccess] = useState('')
   const [reviewBusy, setReviewBusy] = useState(false)
+  const isAdminUser = isAdminAccount(accountUser)
   const isGmailFormatValid = /^[^@\s]+@gmail\.com$/i.test(payment.gift_email.trim())
+
+  const handleAccountUserChange = useCallback((user) => {
+    setAccountUser(user)
+    if (user && purchaseRedirectRef.current) {
+      purchaseRedirectRef.current = false
+      setAccountPrompt('')
+      setTab('buy')
+    }
+    if (!isAdminAccount(user)) {
+      setTab((currentTab) => (currentTab === 'admin' ? 'account' : currentTab))
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    async function restoreAccount() {
+      if (!authClient) return
+      try {
+        const result = await authClient.getSession()
+        if (result.error) throw result.error
+        if (active) setAccountUser(result.data?.user || null)
+      } catch {
+        if (active) setAccountUser(null)
+      }
+    }
+    restoreAccount()
+    return () => { active = false }
+  }, [])
 
   async function refreshGiftQuota() {
     try {
@@ -140,8 +185,15 @@ function App() {
     setBusy(true)
     setError('')
     try {
+      const headers = await getAuthorizationHeaders()
+      if (!headers) {
+        setAccountUser(null)
+        setAccountPrompt('Inicia sesión con tu cuenta de administración para continuar.')
+        setTab('account')
+        return
+      }
       const response = await fetch('/api/admin/orders', {
-        headers: { Authorization: `Bearer ${adminPassword}` },
+        headers,
       })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'No se pudo cargar')
@@ -157,11 +209,13 @@ function App() {
     setBusy(true)
     setError('')
     try {
+      const headers = await getAuthorizationHeaders()
+      if (!headers) throw new Error('Tu sesión expiró. Inicia sesión de nuevo para administrar órdenes.')
       const response = await fetch('/api/admin/orders', {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminPassword}`,
+          ...headers,
         },
         body: JSON.stringify({ order_code: orderCode, status }),
       })
@@ -188,11 +242,13 @@ function App() {
     setBusy(true)
     setError('')
     try {
+      const headers = await getAuthorizationHeaders()
+      if (!headers) throw new Error('Tu sesión expiró. Inicia sesión de nuevo para administrar órdenes.')
       const response = await fetch('/api/admin/orders', {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminPassword}`,
+          ...headers,
         },
         body: JSON.stringify({ order_code: orderCode, message: text }),
       })
@@ -282,7 +338,15 @@ function App() {
       }).forEach(([key, value]) => form.set(key, value))
       if (proof) form.set('proof', proof)
 
-      const response = await fetch('/api/orders', { method: 'POST', body: form })
+      const headers = await getAuthorizationHeaders()
+      if (!headers) {
+        setAccountUser(null)
+        purchaseRedirectRef.current = true
+        setAccountPrompt('Inicia sesión o crea una cuenta para comprar. Al terminar, volverás a tu compra.')
+        setTab('account')
+        return
+      }
+      const response = await fetch('/api/orders', { method: 'POST', headers, body: form })
       const data = await response.json()
       if (!response.ok) {
         await refreshGiftQuota()
@@ -299,12 +363,37 @@ function App() {
     }
   }
 
-  async function trackOrder(event) {
-    event.preventDefault()
+  async function loadCustomerOrders() {
     setBusy(true)
     setError('')
     try {
-      const response = await fetch(`/api/orders/${encodeURIComponent(trackCode)}?pin=${encodeURIComponent(trackPin)}`)
+      const headers = await getAuthorizationHeaders()
+      if (!headers) {
+        setCustomerOrders([])
+        setTracked(null)
+        setError('Inicia sesión en Cuenta para consultar tus órdenes.')
+        return
+      }
+      const response = await fetch('/api/orders', { headers })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'No se pudieron cargar tus órdenes')
+      setCustomerOrders(data.orders)
+      setTracked(null)
+      await refreshGiftQuota()
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function openOrder(orderCode) {
+    setBusy(true)
+    setError('')
+    try {
+      const headers = await getAuthorizationHeaders()
+      if (!headers) throw new Error('Inicia sesión en Cuenta para consultar tus órdenes.')
+      const response = await fetch(`/api/orders/${encodeURIComponent(orderCode)}`, { headers })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'No se pudo consultar')
       setTracked(data)
@@ -322,10 +411,12 @@ function App() {
     setBusy(true)
     setError('')
     try {
-      const response = await fetch(`/api/orders/${encodeURIComponent(trackCode)}/messages`, {
+      const headers = await getAuthorizationHeaders()
+      if (!headers) throw new Error('Inicia sesión en Cuenta para enviar mensajes.')
+      const response = await fetch(`/api/orders/${encodeURIComponent(tracked.order.order_code)}/messages`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: trackPin, message }),
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message }),
       })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'No se pudo enviar')
@@ -347,9 +438,11 @@ function App() {
     setReviewError('')
     setReviewSuccess('')
     try {
+      const headers = await getAuthorizationHeaders()
+      if (!headers) throw new Error('Inicia sesión con la cuenta propietaria de la orden para publicar una reseña.')
       const response = await fetch('/api/reviews', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           order_code: reviewOrderCode,
           rating: reviewRating,
@@ -380,8 +473,11 @@ function App() {
         </button>
         <nav aria-label="Navegación principal">
           <button className={tab === 'buy' ? 'active' : ''} aria-pressed={tab === 'buy'} onClick={() => setTab('buy')}>Comprar</button>
-          <button className={tab === 'track' ? 'active' : ''} aria-pressed={tab === 'track'} onClick={() => setTab('track')}>Consultar</button>
-          <button className={tab === 'admin' ? 'active' : ''} aria-pressed={tab === 'admin'} onClick={() => setTab('admin')}>Admin</button>
+          <button className={tab === 'track' ? 'active' : ''} aria-pressed={tab === 'track'} onClick={() => { setTab('track'); loadCustomerOrders() }}>Consultar</button>
+          <button className={tab === 'account' ? 'active' : ''} aria-pressed={tab === 'account'} onClick={() => setTab('account')}>Cuenta</button>
+          {isAdminUser && (
+            <button className={tab === 'admin' ? 'active' : ''} aria-pressed={tab === 'admin'} onClick={() => setTab('admin')}>Admin</button>
+          )}
         </nav>
       </header>
 
@@ -505,8 +601,31 @@ function App() {
                         {formatCountdown(secondsRemaining)}
                       </strong>
                     </div>
-                    <div className="rule payment-method">Método de pago: <strong>Pago Móvil</strong></div>
-                    <p className="delivery-time-note">Una vez confirmado tu Pago Móvil, el plazo máximo de entrega del juego es de 10 horas.</p>
+                    <div className="payment-instructions">
+                      <div className="rule payment-method">Método de pago: <strong>Pago Móvil</strong></div>
+                      <button
+                        className="payment-details-toggle"
+                        type="button"
+                        aria-expanded={showPaymentDetails}
+                        aria-controls="mobile-payment-details"
+                        onClick={() => setShowPaymentDetails(!showPaymentDetails)}
+                      >
+                        {showPaymentDetails ? 'Ocultar datos de Pago Móvil' : 'Ver datos de Pago Móvil'}
+                      </button>
+                      <div
+                        className="payment-details"
+                        id="mobile-payment-details"
+                        role="region"
+                        aria-label="Datos para realizar el Pago Móvil"
+                        hidden={!showPaymentDetails}
+                      >
+                        <dl>
+                          <div><dt>Cédula</dt><dd>V-12922727</dd></div>
+                          <div><dt>Banco</dt><dd>Banco de Banesco</dd></div>
+                          <div><dt>Teléfono</dt><dd>04124155553</dd></div>
+                        </dl>
+                      </div>
+                    </div>
                     {giftQuota?.remaining === 0 && (
                       <p className="timer-expired" role="alert">Se agotaron los 7 regalos disponibles para hoy. La disponibilidad se reinicia a las 00:00, hora de Venezuela.</p>
                     )}
@@ -630,19 +749,18 @@ function App() {
               <div className="success">
                 <span className="success-mark">✓</span>
                 <p className="eyebrow">Orden creada</p>
-                <h2>Código/token: {order.order_code}</h2>
-                <p>PIN de verificación: <strong>{order.access_pin}</strong></p>
-                <p className="delivery-time-note">El plazo máximo de entrega es de 10 horas desde que confirmemos el Pago Móvil.</p>
+                <h2>Orden {order.order_code}</h2>
+                <p>La orden quedó vinculada a tu cuenta.</p>
                 <p className="order-countdown" role="timer" aria-label="Tiempo restante para completar el pago móvil">
                   {secondsRemaining > 0
                     ? <>Tiempo para completar el Pago Móvil: <strong>{formatCountdown(secondsRemaining)}</strong></>
                     : 'El plazo de pago de esta orden venció.'}
                 </p>
-                <p className="save-notice">Guarda el código y el PIN ahora. No enviaremos recibo por correo.</p>
+                <p className="save-notice">Consulta el estado y los mensajes desde “Consultar” al iniciar sesión.</p>
                 {!order.telegram_notified && <p className="error">{order.telegram_error || 'No se confirmó el envío del comprobante al equipo.'}</p>}
                 <p>Gmail para el regalo: <strong>{order.gift_email}</strong></p>
                 <p className="muted">Solo validamos que esté escrito con formato Gmail; no verificamos que el buzón exista o reciba mensajes.</p>
-                <button className="primary" onClick={() => { setTracked(null); setTab('track'); setTrackCode(order.order_code); setTrackPin(order.access_pin) }}>Consultar esta orden</button>
+                <button className="primary" onClick={() => { setTab('track'); loadCustomerOrders() }}>Ver mis órdenes</button>
               </div>
             )}
             {error && <p className="error" role="alert" aria-live="polite">{error}</p>}
@@ -665,7 +783,7 @@ function App() {
           <div className="reviews-content">
             <form className="review-form" onSubmit={submitReview}>
               <h3>Deja tu opinión</h3>
-              <p>Usa el código de una orden existente. Solo se permite una reseña por orden.</p>
+              <p>Inicia sesión con la cuenta propietaria de la orden. Solo se permite una reseña por orden.</p>
               <label htmlFor="review-order-code">Código de orden
                 <input
                   id="review-order-code"
@@ -757,19 +875,33 @@ function App() {
       {tab === 'track' && (
         <section className="track-page card">
           <p className="eyebrow">Seguimiento</p>
-          <h1>Consultar tu orden</h1>
+          <h1>Mis órdenes</h1>
           {!tracked ? (
-            <form onSubmit={trackOrder} className="form track-form">
-              <label>Código de orden
-                <input name="order_code" autoComplete="off" spellCheck={false} value={trackCode} onChange={(event) => setTrackCode(event.target.value)} required />
-              </label>
-              <label>PIN
-                <input name="access_pin" inputMode="numeric" autoComplete="one-time-code" value={trackPin} onChange={(event) => setTrackPin(event.target.value)} required />
-              </label>
-              <button className="primary" disabled={busy}>{busy ? 'Consultando…' : 'Consultar'}</button>
-            </form>
+            <div className="customer-orders">
+              <button className="secondary-button" type="button" onClick={loadCustomerOrders} disabled={busy}>
+                {busy ? 'Cargando…' : 'Actualizar órdenes'}
+              </button>
+              {error && <p className="error" role="alert">{error}</p>}
+              {error.includes('Inicia sesión') && (
+                <button className="primary" type="button" onClick={() => setTab('account')}>Ir a Cuenta</button>
+              )}
+              {customerOrders.length === 0 && !error && <p className="muted">No hay órdenes en tu cuenta.</p>}
+              {customerOrders.map((item) => (
+                <button
+                  className="customer-order"
+                  type="button"
+                  key={item.order_code}
+                  onClick={() => openOrder(item.order_code)}
+                >
+                  <span><strong>{item.game_title}</strong><small>{item.order_code} · {new Date(item.created_at).toLocaleDateString('es-VE')}</small></span>
+                  <span><strong>{Number(item.total_bs).toLocaleString('es-VE')} Bs</strong><small>{item.status}</small></span>
+                </button>
+              ))}
+            </div>
           ) : (
             <div>
+              <button className="secondary-button" type="button" onClick={() => setTracked(null)}>Volver a mis órdenes</button>
+              <h2>{tracked.order.game_title}</h2>
               <div className="status-row">
                 <div><small>Estado</small><strong>{tracked.order.status}</strong></div>
                 <div><small>Total</small><strong>{Number(tracked.order.total_bs).toLocaleString('es-VE')} Bs</strong></div>
@@ -793,22 +925,25 @@ function App() {
               </form>
             </div>
           )}
-          {error && <p className="error" role="alert" aria-live="polite">{error}</p>}
+          {error && tracked && <p className="error" role="alert" aria-live="polite">{error}</p>}
         </section>
       )}
 
-      {tab === 'admin' && (
+      {tab === 'account' && (
+        <AccountPanel
+          onUserChange={handleAccountUserChange}
+          prompt={accountPrompt}
+        />
+      )}
+
+      {tab === 'admin' && isAdminUser && (
         <section className="track-page card">
           <p className="eyebrow">Panel interno</p>
           <h1>Administración</h1>
-          <div className="form track-form">
-            <label>Contraseña administrativa
-              <input type="password" name="admin_password" autoComplete="current-password" value={adminPassword} onChange={(event) => setAdminPassword(event.target.value)} />
-            </label>
-            <button className="primary" onClick={loadAdmin} disabled={busy || !adminPassword}>
-              {busy ? 'Cargando…' : 'Abrir órdenes'}
-            </button>
-          </div>
+          <p className="account-description">Sesión autorizada para {accountUser.email}.</p>
+          <button className="primary" onClick={loadAdmin} disabled={busy}>
+            {busy ? 'Cargando…' : 'Actualizar órdenes'}
+          </button>
           <div className="admin-list">
             {adminOrders.map((item) => (
               <article className="admin-order" key={item.order_code}>

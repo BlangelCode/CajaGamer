@@ -1,4 +1,4 @@
-import { getDb, json } from '../_shared.js';
+import { getAuthenticatedUser, getDb, json } from '../_shared.js';
 
 export async function onRequestGet(context) {
   try {
@@ -26,6 +26,9 @@ export async function onRequestGet(context) {
 
 export async function onRequestPost(context) {
   try {
+    const user = await getAuthenticatedUser(context.request, context.env);
+    if (!user) return json({ error: 'Inicia sesión para publicar una reseña.' }, 401);
+
     const body = await context.request.json();
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return json({ error: 'Cuerpo de solicitud inválido' }, 400);
@@ -51,7 +54,7 @@ export async function onRequestPost(context) {
       INSERT INTO order_reviews (order_code, rating, review_text)
       SELECT orders.order_code, ${rating}, ${reviewText}
       FROM orders
-      WHERE orders.order_code = ${orderCode}
+      WHERE orders.order_code = ${orderCode} AND orders.user_id = ${user.id}
       ON CONFLICT (order_code) DO NOTHING
       RETURNING id
     `;
@@ -59,13 +62,13 @@ export async function onRequestPost(context) {
 
     const existing = await sql`
       SELECT EXISTS (
-        SELECT 1 FROM orders WHERE order_code = ${orderCode}
+        SELECT 1 FROM orders WHERE order_code = ${orderCode} AND user_id = ${user.id}
       ) AS order_exists
     `;
     return existing[0].order_exists
       ? json({ error: 'Esta orden ya tiene una reseña' }, 409)
       : json({ error: 'No encontramos una orden con ese código' }, 404);
   } catch (error) {
-    return json({ error: error.message || 'No se pudo guardar la reseña' }, 500);
+    return json({ error: error.message || 'No se pudo guardar la reseña' }, error.status || 500);
   }
 }

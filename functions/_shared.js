@@ -1,4 +1,8 @@
 import { neon } from '@neondatabase/serverless';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+
+const jwksByUrl = new Map();
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -10,6 +14,64 @@ export function json(data, status = 200) {
 export function getDb(env) {
   if (!env.DATABASE_URL) throw new Error('DATABASE_URL no configurada');
   return neon(env.DATABASE_URL);
+}
+
+export async function getAuthenticatedUser(request, env) {
+  const authorization = request.headers.get('authorization') || '';
+  const match = authorization.match(/^Bearer\s+(\S+)$/i);
+  if (!match) return null;
+
+  const authBaseUrl = String(env.NEON_AUTH_BASE_URL || '').trim();
+  const jwksUrl = String(env.NEON_AUTH_JWKS_URL || '').trim();
+  if (!authBaseUrl || !jwksUrl) {
+    const error = new Error('Neon Auth no está configurado en el servidor');
+    error.status = 503;
+    throw error;
+  }
+
+  let issuer;
+  try {
+    issuer = new URL(authBaseUrl).origin;
+    new URL(jwksUrl);
+  } catch {
+    const error = new Error('Las URLs de Neon Auth configuradas no son válidas');
+    error.status = 503;
+    throw error;
+  }
+
+  let jwks = jwksByUrl.get(jwksUrl);
+  if (!jwks) {
+    jwks = createRemoteJWKSet(new URL(jwksUrl));
+    jwksByUrl.set(jwksUrl, jwks);
+  }
+
+  let payload;
+  try {
+    ({ payload } = await jwtVerify(match[1], jwks, {
+      algorithms: ['EdDSA'],
+      issuer,
+    }));
+  } catch (error) {
+    if (error instanceof TypeError || (
+      error.code?.startsWith('ERR_JWKS_') && error.code !== 'ERR_JWKS_NO_MATCHING_KEY'
+    )) {
+      const unavailable = new Error('No se pudo validar la sesión con Neon Auth');
+      unavailable.status = 503;
+      throw unavailable;
+    }
+    return null;
+  }
+
+  if (
+    typeof payload.sub !== 'string'
+    || !UUID_PATTERN.test(payload.sub)
+  ) return null;
+
+  return {
+    id: payload.sub,
+    email: typeof payload.email === 'string' ? payload.email : null,
+    emailVerified: payload.emailVerified === true,
+  };
 }
 
 export async function cancelOrder(sql, orderCode, pendingOnly = false) {
@@ -123,22 +185,9 @@ export function newOrderCode() {
   return `CG-${crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`;
 }
 
-export function newPin() {
-  return newNumericCode(6);
-}
-
 export function normalizeGmailAddress(value) {
   const email = String(value || '').trim();
   if (email.length > 254 || !/^[^@\s]+@gmail\.com$/i.test(email)) return null;
   return email.toLowerCase();
 }
 
-function newNumericCode(length) {
-  const range = 10 ** length;
-  const limit = Math.floor(0x100000000 / range) * range;
-  const values = new Uint32Array(1);
-  do {
-    crypto.getRandomValues(values);
-  } while (values[0] >= limit);
-  return String(values[0] % range).padStart(length, '0');
-}

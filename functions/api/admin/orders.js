@@ -1,10 +1,13 @@
 import {
   cancelOrder,
   getCurrentExchangeRate,
+  getAuthenticatedUser,
   getDb,
   hasRateChanged,
   json,
 } from '../../_shared.js';
+
+const ADMIN_EMAIL = 'blangel.code@gmail.com';
 
 const ORDER_STATUSES = new Set([
   'pending_payment',
@@ -14,20 +17,22 @@ const ORDER_STATUSES = new Set([
   'cancelled',
 ]);
 
-function authorized(request, env) {
-  if (!env.ADMIN_PASSWORD) return false;
-  const [scheme, token] = (request.headers.get('authorization') || '').split(' ');
-  return scheme?.toLowerCase() === 'bearer' && token === env.ADMIN_PASSWORD;
-}
-
 export async function onRequest(context) {
-  if (!authorized(context.request, context.env)) {
-    return json({ error: 'No autorizado' }, 401);
+  let sql;
+  try {
+    const user = await getAuthenticatedUser(context.request, context.env);
+    if (!user) return json({ error: 'Inicia sesión para continuar.' }, 401);
+    if (
+      user.emailVerified !== true
+      || user.email?.trim().toLowerCase() !== ADMIN_EMAIL
+    ) return json({ error: 'Esta cuenta no tiene acceso al panel de administración.' }, 403);
+    sql = getDb(context.env);
+  } catch (error) {
+    return json({ error: error.message || 'No se pudo validar la sesión administrativa' }, error.status || 500);
   }
 
   if (context.request.method === 'GET') {
     try {
-      const sql = getDb(context.env);
       const url = new URL(context.request.url);
       const code = url.searchParams.get('code');
       const rows = code
@@ -91,7 +96,6 @@ export async function onRequest(context) {
         return json({ error: 'Indica un estado o un mensaje' }, 400);
       }
 
-      const sql = getDb(context.env);
       const current = await sql`
         SELECT status, rate_bs, expires_at <= NOW() AS expired
         FROM orders

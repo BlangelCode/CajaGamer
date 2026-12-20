@@ -6,7 +6,6 @@ import {
   extractAppId,
   getCurrentExchangeRate,
   hasRateChanged,
-  newPin,
   normalizeGmailAddress,
 } from '../functions/_shared.js'
 import { onRequestGet } from '../functions/api/quote.js'
@@ -225,6 +224,3 @@ test('normaliza Gmail y rechaza direcciones de otros dominios', () => {
   assert.equal(normalizeGmailAddress('not-an-email'), null)
 })
 
-test('genera PIN de seis dígitos', () => {
-  assert.match(newPin(), /^\d{6}$/)
-})

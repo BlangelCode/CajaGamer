@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS exchange_rates (
 CREATE TABLE IF NOT EXISTS orders (
   id SERIAL PRIMARY KEY,
   order_code VARCHAR(24) UNIQUE NOT NULL,
-  access_pin VARCHAR(16) NOT NULL,
+  user_id UUID NOT NULL REFERENCES neon_auth."user"(id) ON DELETE RESTRICT,
   steam_app_id VARCHAR(20),
   game_title VARCHAR(255) NOT NULL,
   game_url TEXT,
@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS orders (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS orders_user_id_created_at_idx ON orders(user_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS order_messages (
   id SERIAL PRIMARY KEY,

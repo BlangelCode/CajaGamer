@@ -1,5 +1,6 @@
 import {
   cancelOrder,
+  getAuthenticatedUser,
   getCurrentExchangeRate,
   getDb,
   hasRateChanged,
@@ -8,20 +9,19 @@ import {
 
 export async function onRequestGet(context) {
   try {
-    const code = context.params.code;
-    const { searchParams } = new URL(context.request.url);
-    const pin = searchParams.get('pin');
-    if (!pin) return json({ error: 'PIN requerido' }, 400);
+    const user = await getAuthenticatedUser(context.request, context.env);
+    if (!user) return json({ error: 'Inicia sesión para consultar esta orden.' }, 401);
 
+    const code = context.params.code;
     const sql = getDb(context.env);
     const rows = await sql`
       SELECT order_code, steam_app_id, game_title, gift_email, price_usd, rate_bs,
              total_bs, expires_at, status, created_at, telegram_file_id,
              expires_at <= NOW() AS expired
       FROM orders
-      WHERE order_code = ${code} AND access_pin = ${pin}
+      WHERE order_code = ${code} AND user_id = ${user.id}
     `;
-    if (!rows.length) return json({ error: 'Orden o PIN incorrecto' }, 404);
+    if (!rows.length) return json({ error: 'No encontramos esa orden en tu cuenta.' }, 404);
 
     const row = rows[0];
     if (row.expired && row.status === 'pending_payment') {
@@ -49,6 +49,6 @@ export async function onRequestGet(context) {
     `;
     return json({ order: row, messages });
   } catch (error) {
-    return json({ error: error.message || 'No se pudo consultar la orden' }, 500);
+    return json({ error: error.message || 'No se pudo consultar la orden' }, error.status || 500);
   }
 }

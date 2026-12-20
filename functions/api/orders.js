@@ -1,9 +1,9 @@
 import {
   calculateQuote,
+  getAuthenticatedUser,
   getDb,
   json,
   newOrderCode,
-  newPin,
   normalizeGmailAddress,
 } from '../_shared.js';
 
@@ -51,6 +51,9 @@ async function sendTelegram(env, fields, photo) {
 
 export async function onRequestPost(context) {
   try {
+    const user = await getAuthenticatedUser(context.request, context.env);
+    if (!user) return json({ error: 'Inicia sesión con una cuenta verificada para crear una orden.' }, 401);
+
     const contentType = context.request.headers.get('content-type') || '';
     let body;
     let photo = null;
@@ -73,11 +76,10 @@ export async function onRequestPost(context) {
 
     const quote = calculateQuote(body.price_usd, body.rate_bs);
     const orderCode = newOrderCode();
-    const pin = newPin();
     const expiresAt = new Date(Date.now() + 20 * 60 * 1000).toISOString();
     const fields = {
       order_code: orderCode,
-      access_pin: pin,
+      user_id: user.id,
       steam_app_id: String(body.app_id),
       game_title: String(body.game_title).slice(0, 255),
       game_url: body.game_url ? String(body.game_url) : null,
@@ -106,13 +108,13 @@ export async function onRequestPost(context) {
         RETURNING quota_date
       )
       INSERT INTO orders (
-        order_code, access_pin, steam_app_id, game_title, game_url, gift_email,
+        order_code, user_id, steam_app_id, game_title, game_url, gift_email,
         price_usd, markup_percent, fixed_fee_bs, rate_bs, total_bs, expires_at,
         payer_bank, payment_ref, payer_id_doc, payer_phone, paid_amount_bs,
         gift_quota_date, quota_released
       )
       SELECT
-        ${fields.order_code}, ${fields.access_pin}, ${fields.steam_app_id}, ${fields.game_title},
+        ${fields.order_code}, ${fields.user_id}, ${fields.steam_app_id}, ${fields.game_title},
         ${fields.game_url}, ${fields.gift_email}, ${fields.price_usd}, ${fields.markup_percent},
         ${fields.fixed_fee_bs}, ${fields.rate_bs}, ${fields.total_bs}, ${fields.expires_at},
         ${fields.payer_bank}, ${fields.payment_ref}, ${fields.payer_id_doc},
@@ -140,7 +142,6 @@ export async function onRequestPost(context) {
     return json({
       order_created: true,
       order_code: orderCode,
-      access_pin: pin,
       gift_email: fields.gift_email,
       expires_at: expiresAt,
       total_bs: fields.total_bs,
@@ -148,6 +149,25 @@ export async function onRequestPost(context) {
       telegram_error: telegramError,
     }, 201);
   } catch (error) {
-    return json({ error: error.message || 'No se pudo crear la orden' }, 500);
+    return json({ error: error.message || 'No se pudo crear la orden' }, error.status || 500);
+  }
+}
+
+export async function onRequestGet(context) {
+  try {
+    const user = await getAuthenticatedUser(context.request, context.env);
+    if (!user) return json({ error: 'Inicia sesión para consultar tus órdenes.' }, 401);
+
+    const sql = getDb(context.env);
+    const orders = await sql`
+      SELECT order_code, game_title, gift_email, total_bs, expires_at, status, created_at
+      FROM orders
+      WHERE user_id = ${user.id}
+      ORDER BY created_at DESC
+      LIMIT 50
+    `;
+    return json({ orders });
+  } catch (error) {
+    return json({ error: error.message || 'No se pudieron cargar tus órdenes' }, error.status || 500);
   }
 }

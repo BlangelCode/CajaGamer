@@ -6,20 +6,21 @@
 Una tienda digital gamer para compradores de Venezuela: directa, confiable y enérgica, con el carácter de un pequeño comercio independiente y no el aspecto de un panel financiero ni de una plantilla genérica. La cotización y la creación de órdenes son el foco principal; seguimiento y administración conservan una jerarquía secundaria.
 
 ### Sistema visual
-- **Paleta:** marfil cálido `#F4F1E8` como fondo; blanco cálido `#FFFEFA` para tarjetas; tinta verde-negruzca `#20231D` para texto y acciones; lima `#D7F45B` como acento de compra y progreso; coral `#FF765E` para foco y avisos puntuales. Los estados de error usan rojo oscuro sobre fondo rosa claro. No comunicar estados solo mediante color.
-- **Tipografía:** sans serif del sistema para navegación, formularios y datos; Georgia para titulares editoriales de alto impacto. Mantener etiquetas pequeñas, legibles y de alto contraste, con tracking reservado para metadatos.
-- **Composición:** cabecera compacta, portada a dos columnas en pantallas amplias y flujo apilado en móvil. El texto editorial y el proceso de tres pasos equilibran una tarjeta de cotización clara. Las tarjetas usan bordes finos, esquinas discretas y sombras suaves; una trama punteada muy tenue y un sello gráfico CSS aportan textura sin competir con el formulario.
+- **Paleta:** base azul grafito `#080D18`, superficies azul noche `#111A2B`, texto hielo `#F2F6FF` y secundarios azul grisáceo `#A9B5CB`; lima eléctrico `#C7FF4A` para acciones principales y cian `#52E0FF` para detalles. Los errores usan rojo de alto contraste con fondo oscuro. No comunicar estados solo mediante color.
+- **Tipografía:** sans serif moderna y legible para navegación, formularios y datos, con titulares de fuerte jerarquía. Mantener etiquetas claras y tracking reservado para metadatos.
+- **Composición:** cabecera compacta, portada a dos columnas en pantallas amplias y flujo apilado en móvil. El texto de marca y el proceso de tres pasos equilibran una tarjeta de cotización destacada. Superficies en capas, bordes definidos, sombras controladas y acentos gráficos ligeros aportan profundidad sin competir con el formulario.
 - **Interacción:** navegación con estados activo/hover, foco visible, botones con respuesta breve al hover y controles con realce de foco. Respetar `prefers-reduced-motion`. Mantener estados de carga/deshabilitado y mensajes de error comprensibles.
 - **Búsqueda de juegos:** el catálogo es el camino principal para encontrar un juego: búsqueda por nombre contra Steam Store, resultados con portada/precio regional y selección explícita antes de cotizar. El ingreso directo de AppID o URL sigue disponible como alternativa.
 - **Pago Móvil:** la cotización muestra una cuenta regresiva real de 20 minutos; si vence, se bloquea el envío hasta cotizar de nuevo. El usuario puede volver a elegir juego; se reinician los datos de pago para no reutilizar referencia/comprobante. El banco se selecciona de un catálogo con código bancario, la cédula conserva el prefijo `V-`, y el teléfono combina uno de los prefijos móviles venezolanos con sus 7 dígitos. El monto pagado se deriva del total calculado en el servidor, no de un valor libre del navegador.
+- En el checkout, un botón desplegable permite consultar la cédula, banco y teléfono de destino para pagar; los datos aparecen ocultos inicialmente.
 - **Cupo diario:** máximo de 7 regalos por día en hora `America/Caracas`. Crear una orden reserva un cupo; cancelarla lo devuelve durante ese mismo día. El contador cambia de fecha y se reinicia a las 00:00 de Venezuela.
 - **Accesibilidad y responsive:** controles etiquetados, foco por teclado perceptible y texto legible. Evitar desbordamientos de títulos y códigos largos; pasar de dos columnas a una, simplificar elementos decorativos y usar campos de una columna en móviles pequeños.
 
 ### Límites del diseño
-La dirección visual no altera reglas de precios, expiración, acceso a órdenes, validación Gmail, envío de comprobantes ni autenticación administrativa. No incluir datos sensibles en el frontend ni almacenar comprobantes en archivos públicos.
+La dirección visual no altera reglas de precios, expiración, acceso a órdenes, validación Gmail, envío de comprobantes ni autenticación administrativa. Solo la sesión verificada de `blangel.code@gmail.com` muestra Admin y autoriza sus rutas. No incluir datos sensibles en el frontend ni almacenar comprobantes en archivos públicos.
 
 ## 1. Propósito del producto
-Plataforma web para que usuarios en Venezuela soliciten compras de juegos en Steam (región Venezuela, USD) pagando en bolívares mediante **Pago Móvil**, con entrega por **correo electrónico** (regalo de Steam) en un plazo máximo de **10 horas desde la confirmación del Pago Móvil** (con ventana de bloqueo de tasa de **20 minutos** al generar la orden).
+Plataforma web para que usuarios en Venezuela soliciten compras de juegos en Steam (región Venezuela, USD) pagando en bolívares mediante **Pago Móvil**, con entrega por **correo electrónico** (regalo de Steam) y una ventana de bloqueo de tasa de **20 minutos** al generar la orden.
 
 ---
 
@@ -28,7 +29,7 @@ Plataforma web para que usuarios en Venezuela soliciten compras de juegos en Ste
 * **Base de datos:** Neon (PostgreSQL serverless).
 * **Comprobantes de pago:** Envío directo de la captura de pantalla a **Telegram** mediante Bot API (`sendPhoto`); en base de datos se guarda el identificador/referencia de Telegram (`telegram_photo_file_id` o mensaje), no el archivo binario.
 * **Notificaciones:** Bot de Telegram para alertas de nuevas órdenes y verificación manual.
-* **Acceso a la orden:** No enviar recibos con el token y PIN por correo. Mostrar el código/token de orden y el PIN en la pantalla de confirmación, indicando al comprador que los guarde.
+* **Acceso a la orden:** Solo una sesión verificada de Neon Auth puede crear órdenes. Cada orden pertenece al ID del usuario autenticado; la lista, el detalle, los mensajes y las reseñas se limitan a ese propietario. El código de orden no es un secreto ni sustituye la sesión.
 * **Gmail para el regalo:** El comprador debe proporcionar una dirección con formato `@gmail.com`. El cliente y el servidor validan la escritura del formato. Esto no confirma que el buzón exista, reciba mensajes o pertenezca al comprador. No se implementa OTP ni se envía correo.
 
 ---
@@ -46,10 +47,10 @@ Plataforma web para que usuarios en Venezuela soliciten compras de juegos en Ste
    * Mostrar atribución a usdt.com.ve, enlace de licencia CC-BY-4.0 y fecha `data.captured_at` cuando esté disponible.
    * Al crear la orden, se congela `tasa_bs` y `total_bs` durante **20 minutos**.
    * Al procesar una orden vencida, el servidor compara la tasa congelada con la tasa vigente; si cambió, la orden se **cancela automáticamente**, se libera el cupo diario y el usuario debe crear una nueva orden. Si no se puede consultar la tasa, no se permite procesarla hasta poder validar.
-5. **Entrega:** Regalo de Steam enviado al **correo electrónico** indicado por el usuario en un máximo de **10 horas desde la confirmación del Pago Móvil**.
+5. **Entrega:** Regalo de Steam enviado al **correo electrónico** indicado por el usuario.
 6. **Incidencias (pago incompleto, pago no encontrado o cambio de precio):** Habilitar chat interno ligado a la orden para acordar si envía la diferencia o solicita reembolso.
 7. **Formato Gmail:** Aceptar únicamente direcciones con formato válido y dominio `gmail.com`. La validación no prueba existencia ni acceso al buzón; no enviar códigos ni recibos por correo.
-8. **Token y PIN:** Después de crear una orden, mostrar `order_code` (token de orden) y `access_pin` en la pantalla de confirmación; no enviarlos como recibo por correo. El comprador es responsable de guardarlos.
+8. **Sesión y propiedad:** Exigir un JWT vigente de Neon Auth para crear o consultar órdenes. Verificarlo en Pages Functions usando el JWKS y el emisor configurados; tomar `user_id` únicamente del `sub` verificado y no del cliente.
 
 ---
 
@@ -66,7 +67,7 @@ CREATE TABLE IF NOT EXISTS exchange_rates (
 CREATE TABLE IF NOT EXISTS orders (
   id SERIAL PRIMARY KEY,
   order_code VARCHAR(24) UNIQUE NOT NULL,
-  access_pin VARCHAR(16) NOT NULL,
+  user_id UUID NOT NULL REFERENCES neon_auth."user"(id) ON DELETE RESTRICT,
   steam_app_id VARCHAR(20),
   game_title VARCHAR(255) NOT NULL,
   game_url TEXT,
@@ -88,6 +89,8 @@ CREATE TABLE IF NOT EXISTS orders (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS orders_user_id_created_at_idx ON orders(user_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS order_messages (
   id SERIAL PRIMARY KEY,
@@ -111,17 +114,19 @@ GET /api/quote — Devuelve precio del juego por AppID/URL, cálculo con regla <
 
 POST /api/orders — Crea orden con expiración de 20 minutos, envía captura directamente a Telegram (sendPhoto) y notifica al admin en Telegram.
 
-GET /api/orders/:code — Consulta estado y datos permitidos usando order_code + access_pin.
+GET /api/orders — Lista las órdenes del usuario autenticado.
 
-POST /api/orders/:code/messages — Envía mensaje en el chat de incidencia de la orden.
+GET /api/orders/:code — Consulta estado y datos permitidos solo si la sesión es propietaria de la orden.
 
-GET /api/admin/orders — Lista órdenes y mensajes, protegida por autenticación de administrador.
+POST /api/orders/:code/messages — Envía mensaje en el chat de incidencia solo a una orden propia.
 
-PATCH /api/admin/orders — Cambia el estado solo a `pending_payment`, `verifying`, `paid`, `delivered` o `cancelled`; también permite responder una incidencia con un mensaje de hasta 2000 caracteres, sin cambiar el estado.
+GET /api/admin/orders — Lista órdenes y mensajes; exige un JWT de Neon Auth vigente con correo verificado `blangel.code@gmail.com`.
+
+PATCH /api/admin/orders — Mismo requisito de identidad; cambia el estado solo a `pending_payment`, `verifying`, `paid`, `delivered` o `cancelled`, o responde una incidencia con un mensaje de hasta 2000 caracteres.
 
 GET /api/reviews — Devuelve el promedio y las últimas reseñas sin exponer códigos de orden.
 
-POST /api/reviews — Acepta `order_code`, `rating` y `review_text`; requiere una orden existente y permite una sola reseña por orden.
+POST /api/reviews — Acepta `order_code`, `rating` y `review_text`; requiere sesión propietaria de una orden y permite una sola reseña por orden.
 
 Al cambiar el estado de una orden vencida, el servidor compara la tasa vigente con la tasa congelada antes de procesarla; si cambió, la cancela y devuelve conflicto para solicitar una orden nueva.
 
@@ -134,7 +139,7 @@ Implementar cotizador (GET /api/quote) y regla de < $3 (+1000 Bs) vs >= $3 (+15%
 
 Implementar creación de orden (POST /api/orders), envío directo de foto a Telegram y alerta al bot.
 
-Mostrar order_code y access_pin en pantalla tras crear la orden; no enviarlos por correo.
+Mostrar la confirmación de creación y permitir consultar la orden desde la cuenta autenticada.
 
 Validar el formato `@gmail.com` al escribir y también en el servidor al crear la orden. No afirmar que la dirección existe o que se comprobó acceso al buzón.
 
