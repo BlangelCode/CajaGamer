@@ -69,7 +69,6 @@ function App() {
   const [selectedGame, setSelectedGame] = useState(null)
   const [quote, setQuote] = useState(null)
   const [payment, setPayment] = useState(initialPayment)
-  const [showPaymentDetails, setShowPaymentDetails] = useState(false)
   const [phonePrefix, setPhonePrefix] = useState('0412')
   const [proof, setProof] = useState(null)
   const [order, setOrder] = useState(null)
@@ -602,29 +601,16 @@ function App() {
                       </strong>
                     </div>
                     <div className="payment-instructions">
-                      <div className="rule payment-method">Método de pago: <strong>Pago Móvil</strong></div>
-                      <button
-                        className="payment-details-toggle"
-                        type="button"
-                        aria-expanded={showPaymentDetails}
-                        aria-controls="mobile-payment-details"
-                        onClick={() => setShowPaymentDetails(!showPaymentDetails)}
-                      >
-                        {showPaymentDetails ? 'Ocultar datos de Pago Móvil' : 'Ver datos de Pago Móvil'}
-                      </button>
-                      <div
-                        className="payment-details"
-                        id="mobile-payment-details"
-                        role="region"
-                        aria-label="Datos para realizar el Pago Móvil"
-                        hidden={!showPaymentDetails}
-                      >
-                        <dl>
-                          <div><dt>Cédula</dt><dd>V-12922727</dd></div>
-                          <div><dt>Banco</dt><dd>Banco de Banesco</dd></div>
-                          <div><dt>Teléfono</dt><dd>04124155553</dd></div>
-                        </dl>
-                      </div>
+                      <div className="rule payment-method">Método de pago: <strong>Pago Móvil al banco Banesco</strong></div>
+                      <figure className="payment-qr">
+                        <img
+                          src="/payment-mobile-qr.png"
+                          alt="Código QR para realizar el Pago Móvil a Banesco"
+                          width="342"
+                          height="342"
+                        />
+                        <figcaption>Escanea el código QR para realizar tu pago.</figcaption>
+                      </figure>
                     </div>
                     {giftQuota?.remaining === 0 && (
                       <p className="timer-expired" role="alert">Se agotaron los 7 regalos disponibles para hoy. La disponibilidad se reinicia a las 00:00, hora de Venezuela.</p>

@@ -332,14 +332,9 @@ nav button.active { border-color: rgba(199, 255, 74, .24); background: rgba(199,
 .rule > strong { color: var(--text); }
 .payment-method { padding: 11px 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-soft); }
 .payment-instructions { display: grid; gap: 8px; }
-.payment-details-toggle { justify-self: start; padding: 9px 12px; border: 1px solid rgba(82, 224, 255, .24); border-radius: 9px; background: rgba(82, 224, 255, .07); color: var(--cyan); font-size: 12px; font-weight: 700; cursor: pointer; transition: background-color .18s ease, border-color .18s ease; }
-.payment-details-toggle:hover { border-color: var(--cyan); background: rgba(82, 224, 255, .12); }
-.payment-details { padding: 13px; border-left: 3px solid var(--lime); border-radius: 8px; background: var(--surface-soft); }
-.payment-details[hidden] { display: none; }
-.payment-details dl { display: grid; gap: 9px; margin: 0; }
-.payment-details dl > div { display: flex; justify-content: space-between; gap: 14px; }
-.payment-details dt { color: var(--muted); font-size: 12px; }
-.payment-details dd { margin: 0; color: var(--text); font-size: 13px; font-weight: 700; }
+.payment-qr { display: grid; justify-items: center; gap: 9px; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
+.payment-qr img { display: block; width: min(100%, 342px); height: auto; aspect-ratio: 1; border-radius: 10px; background: #fff; }
+.payment-qr figcaption { color: var(--muted); font-size: 12px; line-height: 1.5; text-align: center; }
 .rate-attribution { display: block; margin-top: 6px; color: var(--dim); }
 .rate-attribution a { color: var(--cyan); text-decoration-thickness: 1px; text-underline-offset: 2px; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
